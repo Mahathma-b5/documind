@@ -38,6 +38,7 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     cookie-name: documind_access
+    cookie-secure: ${COOKIE_SECURE:auto}
   cors:
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
   ingestion:
@@ -54,6 +55,13 @@ app:
     snippet-chars: 240
   chat:
     stream-timeout-ms: ${CHAT_STREAM_TIMEOUT_MS:60000}
+  rate-limit:
+    login-per-minute: ${LOGIN_PER_MINUTE:10}
+    chat-per-minute: ${CHAT_PER_MINUTE:30}
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %5p [requestId=%X{requestId}] %logger{36} : %msg%n"
 
 management:
   endpoints:

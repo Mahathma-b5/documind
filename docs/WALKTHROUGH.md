@@ -33,3 +33,25 @@ The server checks the user, the conversation, and the document ids on the reques
 Events are `token`, then `citations` once, then `done` with the assistant message id, the conversation id, and the latency. `done` includes the conversation id even though the required fields are the message id and latency, because the client has to reload that conversation. An `error` event carries a fixed sentence and not the exception text, so a model failure cannot leak document text into the browser. If the stream fails, the page calls the non-streaming endpoint.
 
 Spring Security does not keep a session. The async continuation of an SSE response would otherwise fail the authentication check, because the cookie filter does not run again on that dispatch. Async dispatches are permitted. The user id was already taken from the cookie on the original request.
+
+## Phase 7: Evaluation harness
+
+The questions and the short source documents are original text written for this project. Each page is padded to 900 words inside the harness so the three chunk sizes (400, 800, and 1200 words, overlap 100) actually split the pages differently. The expected answer is a document name and a page number, not a prose gold answer.
+
+The harness is a JUnit test tagged `eval`. Surefire excludes that tag, so `./mvnw test` and CI do not run it. It embeds the corpus with whatever embedding model is on the classpath, searches at k=5, and also calls the chat path. Hit rate at k=1 and k=3 is taken from the prefix of that same ranked list.
+
+A `local-fake` run is labeled "NOT VALID" in `docs/evaluation.md`. The vectors are hashes. The counts in that file show that the plumbing ran. They are not a measure of retrieval quality. A real measurement needs the `bedrock` profile, and any documents embedded with the fake model have to be deleted and uploaded again, because the two vector spaces are not comparable. The test profile sets the similarity threshold to -1 so chunks are not refused during the plumbing check. That is why the refusal rate in a fake run is not evidence about the threshold.
+
+## Phase 8: Hardening
+
+Login, chat, and the stream endpoint each have a token bucket. Login is limited per client address. Chat and the stream share a limit per user id. A full bucket returns 429 and a `Retry-After` header. The address is the socket address, not `X-Forwarded-For`, because that header can be spoofed unless a proxy overwrites it.
+
+The Bedrock profile sets a 30 second client timeout and retries HTTP 429 with backoff. Those settings are not in the default profile, so tests never call AWS. A throttling exception becomes "The model is busy. Try again shortly." The log records the exception class, not the message, because the message can contain the prompt.
+
+Every request gets an `X-Request-Id`, either the caller's or a new UUID, and that id is put on the log line. Document text, questions, cookies, and the JWT are not written to logs. Actuator still exposes only health.
+
+The cookie `Secure` flag is `COOKIE_SECURE`: `auto` (secure except on localhost), `true`, or `false`. The browser will only send a Secure cookie to the API if the page and the API are on HTTPS and, for this host-only cookie, the same site. Put the UI and the API behind one domain or one reverse proxy.
+
+The frontend sends `X-Content-Type-Options`, `X-Frame-Options`, and a Content-Security-Policy. The policy allows inline scripts because the theme snippet in the layout is inline. `connect-src` includes the API origin from `NEXT_PUBLIC_API_URL`.
+
+JaCoCo checks line coverage of the service classes as one group, with a minimum of 0.80, during `mvn verify`. The check passed on 2026-12-13. Frontend coverage is the Vitest v8 report in CI. `npm audit` on that date reported 0 vulnerabilities. A full Maven CVE database check was not run, because the NVD feed is a large download and now expects an API key.

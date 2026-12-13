@@ -73,7 +73,7 @@ public class ChatService {
 			citations = List.of();
 		}
 		else {
-			var response = chatModel.call(prompts.build(request.question().strip(), hits, history(existingId)));
+			var response = callModel(prompts.build(request.question().strip(), hits, history(existingId)));
 			String raw = response.getResult().getOutput().getText();
 			CitationParser.Parsed parsed = citationParser.parse(raw, hits.size());
 			answer = parsed.text();
@@ -176,6 +176,32 @@ public class ChatService {
 			open.set(false);
 			completeQuietly(emitter);
 		}
+	}
+
+	private org.springframework.ai.chat.model.ChatResponse callModel(org.springframework.ai.chat.prompt.Prompt prompt) {
+		try {
+			return chatModel.call(prompt);
+		}
+		catch (RuntimeException exception) {
+			if (throttled(exception)) {
+				log.warn("Chat model throttled: {}", exception.getClass().getSimpleName());
+				throw new org.springframework.web.server.ResponseStatusException(
+						org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "The model is busy. Try again shortly.");
+			}
+			throw exception;
+		}
+	}
+
+	static boolean throttled(Throwable error) {
+		Throwable current = error;
+		while (current != null) {
+			String name = current.getClass().getSimpleName();
+			if (name.contains("Throttl") || name.contains("TooManyRequests")) {
+				return true;
+			}
+			current = current.getCause();
+		}
+		return false;
 	}
 
 	private List<PriorTurn> history(UUID conversationId) {

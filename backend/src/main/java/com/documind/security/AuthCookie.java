@@ -16,12 +16,14 @@ import jakarta.servlet.http.HttpServletResponse;
 public class AuthCookie {
 
 	private final String name;
+	private final String secureMode;
 
 	public AuthCookie(JwtProperties properties) {
 		if (properties.cookieName() == null || properties.cookieName().isBlank()) {
 			throw new IllegalStateException("app.jwt.cookie-name is required");
 		}
 		this.name = properties.cookieName();
+		this.secureMode = properties.cookieSecure();
 	}
 
 	public String name() {
@@ -52,11 +54,19 @@ public class AuthCookie {
 	private ResponseCookie build(HttpServletRequest request, String value, Duration maxAge) {
 		return ResponseCookie.from(name, value)
 				.httpOnly(true)
-				.secure(!isLocalhost(request.getServerName()))
+				.secure(secure(secureMode, request.getServerName()))
 				.sameSite("Lax")
 				.path("/")
 				.maxAge(maxAge)
 				.build();
+	}
+
+	static boolean secure(String mode, String serverName) {
+		return switch (mode) {
+			case "true" -> true;
+			case "false" -> false;
+			default -> !isLocalhost(serverName);
+		};
 	}
 
 	static boolean isLocalhost(String serverName) {

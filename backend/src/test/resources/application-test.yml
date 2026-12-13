@@ -7,3 +7,6 @@ spring:
 app:
   retrieval:
     min-similarity: -1.0
+  rate-limit:
+    login-per-minute: 1000
+    chat-per-minute: 1000

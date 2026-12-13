@@ -18,7 +18,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - run: ./mvnw -B test
+      - run: ./mvnw -B verify
         env:
           SPRING_PROFILES_ACTIVE: local-fake
           TESTCONTAINERS_RYUK_DISABLED: "true"
@@ -37,7 +37,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      - run: npm test -- --coverage
       - run: npm run build
 
   images:

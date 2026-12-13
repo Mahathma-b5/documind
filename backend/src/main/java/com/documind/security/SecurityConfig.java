@@ -50,7 +50,8 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService tokens, AuthCookie cookies,
-			ApiErrorWriter errors) throws Exception {
+			ApiErrorWriter errors, RateLimitProperties rateLimits) throws Exception {
+		JwtAuthenticationFilter jwt = new JwtAuthenticationFilter(tokens, cookies);
 		http.csrf(AbstractHttpConfigurer::disable)
 				.cors(Customizer.withDefaults())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -64,8 +65,9 @@ public class SecurityConfig {
 						.permitAll()
 						.requestMatchers("/api/health", "/actuator/health", "/actuator/health/**").permitAll()
 						.anyRequest().authenticated())
-				.addFilterBefore(new JwtAuthenticationFilter(tokens, cookies),
-						UsernamePasswordAuthenticationFilter.class);
+				.addFilterBefore(new RequestIdFilter(), UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class)
+				.addFilterAfter(new RateLimitFilter(rateLimits, errors), JwtAuthenticationFilter.class);
 		return http.build();
 	}
 }
