@@ -1,0 +1,11 @@
+Crate labels use the color blue for outbound freight.
+Pallets are stacked no higher than four.
+---
+The loading dock opens at 05:30.
+Drivers check in at window 2.
+---
+Aisle 9 stores the winter salt.
+The forklift is parked at the east wall.
+---
+Incident forms are filed in cabinet B.
+The break room kettle is switched off at 16:00.
