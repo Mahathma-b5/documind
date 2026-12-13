@@ -19,6 +19,8 @@ jobs:
           java-version: "21"
           cache: maven
       - run: ./mvnw -B test
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: "true"
 
   frontend:
     runs-on: ubuntu-latest
