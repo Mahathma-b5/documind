@@ -13,8 +13,14 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import com.documind.document.DocumentNotFoundException;
+import com.documind.document.DocumentReadException;
+import com.documind.document.UnsupportedDocumentException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -59,6 +65,26 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(NoResourceFoundException.class)
 	ResponseEntity<ApiError> notFound(NoResourceFoundException exception, HttpServletRequest request) {
 		return response(request, HttpStatus.NOT_FOUND, "Not found", null);
+	}
+
+	@ExceptionHandler(DocumentNotFoundException.class)
+	ResponseEntity<ApiError> missingDocument(DocumentNotFoundException exception, HttpServletRequest request) {
+		return response(request, HttpStatus.NOT_FOUND, exception.getMessage(), null);
+	}
+
+	@ExceptionHandler({ UnsupportedDocumentException.class, DocumentReadException.class })
+	ResponseEntity<ApiError> badUpload(RuntimeException exception, HttpServletRequest request) {
+		return response(request, HttpStatus.BAD_REQUEST, exception.getMessage(), null);
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	ResponseEntity<ApiError> tooLarge(MaxUploadSizeExceededException exception, HttpServletRequest request) {
+		return response(request, HttpStatus.BAD_REQUEST, "File is larger than 20 MB.", null);
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ResponseEntity<ApiError> typeMismatch(MethodArgumentTypeMismatchException exception, HttpServletRequest request) {
+		return response(request, HttpStatus.BAD_REQUEST, "Invalid request", null);
 	}
 
 	@ExceptionHandler(InvalidCredentialsException.class)

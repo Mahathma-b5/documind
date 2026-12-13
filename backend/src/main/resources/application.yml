@@ -13,6 +13,27 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local-fake}
+  ai:
+    model:
+      chat: none
+      embedding: ${AI_MODEL_EMBEDDING:none}
+      image: none
+      audio.transcription: none
+      audio.speech: none
+      moderation: none
+    bedrock:
+      aws:
+        region: ${AWS_REGION:us-east-1}
+      titan:
+        embedding:
+          model: amazon.titan-embed-text-v2:0
+          input-type: TEXT
 
 server:
   port: ${PORT:8080}
@@ -26,6 +47,11 @@ app:
     cookie-name: documind_access
   cors:
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+  ingestion:
+    chunk-size-tokens: ${CHUNK_SIZE_TOKENS:800}
+    chunk-overlap-tokens: ${CHUNK_OVERLAP_TOKENS:100}
+    embed-batch-size: ${EMBED_BATCH_SIZE:16}
+    max-bytes: 20971520
 
 management:
   endpoints:
