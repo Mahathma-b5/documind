@@ -57,6 +57,35 @@ public class ChunkRepository {
 				rs.getString("content")), documentId);
 	}
 
+	public List<RetrievedChunk> searchReady(UUID userId, float[] query, int limit, List<UUID> documentIds) {
+		String literal = vectorLiteral(query);
+		boolean filtered = documentIds != null && !documentIds.isEmpty();
+		String sql = """
+				SELECT c.id, c.document_id, d.filename, c.page_number, c.content,
+				       (c.embedding <=> cast(? as vector)) AS distance
+				FROM chunks c
+				JOIN documents d ON d.id = c.document_id
+				WHERE c.user_id = ?
+				  AND d.user_id = ?
+				  AND d.status = 'READY'
+				""" + (filtered ? "  AND c.document_id = ANY (?)\n" : "") + """
+				ORDER BY c.embedding <=> cast(? as vector)
+				LIMIT ?
+				""";
+		return jdbc.query(sql, statement -> {
+			int index = 1;
+			statement.setString(index++, literal);
+			statement.setObject(index++, userId);
+			statement.setObject(index++, userId);
+			if (filtered) {
+				statement.setArray(index++, statement.getConnection().createArrayOf("uuid", documentIds.toArray(UUID[]::new)));
+			}
+			statement.setString(index++, literal);
+			statement.setInt(index, limit);
+		}, (rs, row) -> new RetrievedChunk(rs.getObject("id", UUID.class), rs.getObject("document_id", UUID.class),
+				rs.getString("filename"), rs.getInt("page_number"), rs.getString("content"), rs.getDouble("distance")));
+	}
+
 	public List<ChunkHit> search(UUID userId, float[] query, int limit) {
 		String literal = vectorLiteral(query);
 		return jdbc.query("""
@@ -90,5 +119,13 @@ public class ChunkRepository {
 	}
 
 	public record ChunkHit(UUID id, UUID documentId, UUID userId, String content, double distance) {
+	}
+
+	public record RetrievedChunk(UUID id, UUID documentId, String documentName, int pageNumber, String content,
+			double distance) {
+
+		public double similarity() {
+			return 1.0d - distance;
+		}
 	}
 }

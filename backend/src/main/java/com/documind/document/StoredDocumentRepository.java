@@ -1,5 +1,6 @@
 package com.documind.document;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,8 @@ public interface StoredDocumentRepository extends JpaRepository<StoredDocument, 
 	List<StoredDocument> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
 	Optional<StoredDocument> findByIdAndUserId(UUID id, UUID userId);
+
+	long countByUserIdAndStatusAndIdIn(UUID userId, DocumentStatus status, Collection<UUID> ids);
 
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
 	@Query("""

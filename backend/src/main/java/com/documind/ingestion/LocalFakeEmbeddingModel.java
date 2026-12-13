@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.AbstractEmbeddingModel;
@@ -17,6 +18,12 @@ import org.springframework.ai.embedding.EmbeddingResponse;
  */
 public class LocalFakeEmbeddingModel extends AbstractEmbeddingModel {
 
+	private final AtomicReference<String> lastEmbedded = new AtomicReference<>();
+
+	public String lastEmbedded() {
+		return lastEmbedded.get();
+	}
+
 	@Override
 	public float[] embed(Document document) {
 		return vector(document.getText() == null ? "" : document.getText());
@@ -27,6 +34,7 @@ public class LocalFakeEmbeddingModel extends AbstractEmbeddingModel {
 		List<Embedding> embeddings = new ArrayList<>();
 		List<String> inputs = request.getInstructions();
 		for (int i = 0; i < inputs.size(); i++) {
+			lastEmbedded.set(inputs.get(i));
 			embeddings.add(new Embedding(vector(inputs.get(i)), i));
 		}
 		return new EmbeddingResponse(embeddings);

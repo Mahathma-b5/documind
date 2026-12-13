@@ -3,11 +3,17 @@
 spring:
   ai:
     model:
-      chat: none
+      chat: bedrock-converse
       embedding: bedrock-titan
     bedrock:
       aws:
         region: ${AWS_REGION:us-east-1}
+      converse:
+        chat:
+          options:
+            model: ${BEDROCK_CHAT_MODEL:us.amazon.nova-lite-v1:0}
+            temperature: 0.0
+            max-tokens: 1024
       titan:
         embedding:
           model: amazon.titan-embed-text-v2:0

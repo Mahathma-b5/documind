@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.documind.chat.ConversationNotFoundException;
 import com.documind.document.DocumentNotFoundException;
 import com.documind.document.DocumentReadException;
 import com.documind.document.UnsupportedDocumentException;
@@ -67,8 +68,8 @@ public class GlobalExceptionHandler {
 		return response(request, HttpStatus.NOT_FOUND, "Not found", null);
 	}
 
-	@ExceptionHandler(DocumentNotFoundException.class)
-	ResponseEntity<ApiError> missingDocument(DocumentNotFoundException exception, HttpServletRequest request) {
+	@ExceptionHandler({ DocumentNotFoundException.class, ConversationNotFoundException.class })
+	ResponseEntity<ApiError> missingResource(RuntimeException exception, HttpServletRequest request) {
 		return response(request, HttpStatus.NOT_FOUND, exception.getMessage(), null);
 	}
 

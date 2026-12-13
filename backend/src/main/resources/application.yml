@@ -45,6 +45,13 @@ app:
     chunk-overlap-tokens: ${CHUNK_OVERLAP_TOKENS:100}
     embed-batch-size: ${EMBED_BATCH_SIZE:16}
     max-bytes: 20971520
+  embedding:
+    dimensions: 1024
+  retrieval:
+    top-k: ${RETRIEVAL_TOP_K:5}
+    min-similarity: ${RETRIEVAL_MIN_SIMILARITY:0.0}
+    history-turns: 3
+    snippet-chars: 240
 
 management:
   endpoints:

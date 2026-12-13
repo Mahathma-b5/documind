@@ -3,3 +3,7 @@ spring:
     model:
       chat: none
       embedding: none
+
+app:
+  retrieval:
+    min-similarity: -1.0
