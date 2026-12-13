@@ -1,15 +1,26 @@
 package com.documind.chat;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import reactor.core.Disposable;
 
 import com.documind.chat.PromptBuilder.PriorTurn;
 import com.documind.ingestion.ChunkRepository.RetrievedChunk;
@@ -18,6 +29,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class ChatService {
+
+	private static final Logger log = LoggerFactory.getLogger(ChatService.class);
+	static final String STREAM_ERROR = "Could not finish the answer.";
 
 	private final RetrievalService retrieval;
 	private final ConversationRepository conversations;
@@ -28,9 +42,12 @@ public class ChatService {
 	private final PromptBuilder prompts = new PromptBuilder();
 	private final CitationParser citationParser = new CitationParser();
 	private final TransactionTemplate tx;
+	private final Executor streamExecutor;
+	private final ChatProperties chatProperties;
 
 	public ChatService(RetrievalService retrieval, ConversationRepository conversations, ChatMessageRepository messages,
-			ChatModel chatModel, RetrievalProperties properties, ObjectMapper json, PlatformTransactionManager transactions) {
+			ChatModel chatModel, RetrievalProperties properties, ObjectMapper json, PlatformTransactionManager transactions,
+			@Qualifier("chatStreamExecutor") Executor streamExecutor, ChatProperties chatProperties) {
 		this.retrieval = retrieval;
 		this.conversations = conversations;
 		this.messages = messages;
@@ -38,6 +55,8 @@ public class ChatService {
 		this.properties = properties;
 		this.json = json;
 		this.tx = new TransactionTemplate(transactions);
+		this.streamExecutor = streamExecutor;
+		this.chatProperties = chatProperties;
 	}
 
 	public ChatReply ask(UUID userId, ChatRequest request) {
@@ -61,8 +80,102 @@ public class ChatService {
 			citations = toCitations(parsed.indexes(), hits);
 		}
 		long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-		UUID conversationId = persist(userId, existingId, request.question().strip(), answer, citations, latencyMs);
-		return new ChatReply(conversationId, answer, citations, latencyMs);
+		Saved saved = persist(userId, existingId, request.question().strip(), answer, citations, latencyMs);
+		return new ChatReply(saved.conversationId(), answer, citations, latencyMs);
+	}
+
+	public SseEmitter stream(UUID userId, ChatRequest request) {
+		UUID existingId = request.conversationId();
+		if (existingId != null) {
+			conversations.findByIdAndUserId(existingId, userId).orElseThrow(ConversationNotFoundException::new);
+		}
+		String question = request.question().strip();
+		List<RetrievedChunk> hits = retrieval.retrieve(userId, question, request.documentIds());
+		List<PriorTurn> history = history(existingId);
+		long started = System.nanoTime();
+		SseEmitter emitter = new SseEmitter(chatProperties.streamTimeoutMs());
+		AtomicBoolean open = new AtomicBoolean(true);
+		AtomicReference<Disposable> subscription = new AtomicReference<>();
+		Runnable cancel = () -> {
+			open.set(false);
+			Disposable disposable = subscription.get();
+			if (disposable != null) {
+				disposable.dispose();
+			}
+		};
+		emitter.onCompletion(cancel);
+		emitter.onTimeout(() -> {
+			cancel.run();
+			completeQuietly(emitter);
+		});
+		emitter.onError(error -> cancel.run());
+		streamExecutor.execute(() -> writeStream(userId, existingId, question, hits, history, emitter, open, subscription, started));
+		return emitter;
+	}
+
+	private void writeStream(UUID userId, UUID existingId, String question, List<RetrievedChunk> hits, List<PriorTurn> history,
+			SseEmitter emitter, AtomicBoolean open, AtomicReference<Disposable> subscription, long started) {
+		try {
+			if (hits.isEmpty()) {
+				finish(emitter, open, userId, existingId, question, PromptBuilder.REFUSAL, List.of(), started, true);
+				return;
+			}
+			StringBuilder accumulated = new StringBuilder();
+			Disposable disposable = chatModel.stream(prompts.build(question, hits, history)).subscribe(response -> {
+				if (!open.get()) {
+					return;
+				}
+				String text = response.getResult().getOutput().getText();
+				if (text == null || text.isEmpty()) {
+					return;
+				}
+				accumulated.append(text);
+				try {
+					send(emitter, "token", new TokenPayload(text));
+				}
+				catch (IOException exception) {
+					open.set(false);
+				}
+			}, error -> {
+				log.warn("Chat stream failed: {}", error.getClass().getSimpleName());
+				fail(emitter);
+			}, () -> {
+				if (!open.get()) {
+					completeQuietly(emitter);
+					return;
+				}
+				CitationParser.Parsed parsed = citationParser.parse(accumulated.toString(), hits.size());
+				finish(emitter, open, userId, existingId, question, parsed.text(), toCitations(parsed.indexes(), hits), started,
+						false);
+			});
+			subscription.set(disposable);
+		}
+		catch (RuntimeException exception) {
+			log.warn("Chat stream failed: {}", exception.getClass().getSimpleName());
+			fail(emitter);
+		}
+	}
+
+	private void finish(SseEmitter emitter, AtomicBoolean open, UUID userId, UUID existingId, String question, String answer,
+			List<CitationView> citations, long started, boolean sendAnswerToken) {
+		if (!open.get()) {
+			completeQuietly(emitter);
+			return;
+		}
+		long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+		Saved saved = persist(userId, existingId, question, answer, citations, latencyMs);
+		try {
+			if (sendAnswerToken) {
+				send(emitter, "token", new TokenPayload(answer));
+			}
+			send(emitter, "citations", citations);
+			send(emitter, "done", new DonePayload(saved.assistantMessageId(), saved.conversationId(), latencyMs));
+			emitter.complete();
+		}
+		catch (IOException exception) {
+			open.set(false);
+			completeQuietly(emitter);
+		}
 	}
 
 	private List<PriorTurn> history(UUID conversationId) {
@@ -110,7 +223,7 @@ public class ChatService {
 		return flat.substring(0, properties.snippetChars());
 	}
 
-	private UUID persist(UUID userId, UUID existingId, String question, String answer, List<CitationView> citations,
+	private Saved persist(UUID userId, UUID existingId, String question, String answer, List<CitationView> citations,
 			long latencyMs) {
 		return tx.execute(status -> {
 			UUID conversationId = existingId;
@@ -119,11 +232,47 @@ public class ChatService {
 				conversationId = UUID.randomUUID();
 				conversations.save(new Conversation(conversationId, userId, title(question), now));
 			}
+			UUID assistantId = UUID.randomUUID();
 			messages.save(new ChatMessage(UUID.randomUUID(), conversationId, MessageRole.USER, question, null, null, now));
-			messages.save(new ChatMessage(UUID.randomUUID(), conversationId, MessageRole.ASSISTANT, answer, write(citations),
-					latencyMs, now.plusMillis(1)));
-			return conversationId;
+			messages.save(new ChatMessage(assistantId, conversationId, MessageRole.ASSISTANT, answer, write(citations), latencyMs,
+					now.plusMillis(1)));
+			return new Saved(conversationId, assistantId);
 		});
+	}
+
+	private void fail(SseEmitter emitter) {
+		try {
+			send(emitter, "error", new ErrorPayload(STREAM_ERROR));
+		}
+		catch (IOException ignored) {
+			log.warn("Could not send chat stream error event");
+		}
+		completeQuietly(emitter);
+	}
+
+	private static void send(SseEmitter emitter, String name, Object data) throws IOException {
+		emitter.send(SseEmitter.event().name(name).data(data, MediaType.APPLICATION_JSON));
+	}
+
+	private static void completeQuietly(SseEmitter emitter) {
+		try {
+			emitter.complete();
+		}
+		catch (RuntimeException ignored) {
+			// The client already closed the stream.
+		}
+	}
+
+	private record Saved(UUID conversationId, UUID assistantMessageId) {
+	}
+
+	public record TokenPayload(String text) {
+	}
+
+	public record DonePayload(UUID messageId, UUID conversationId, long latencyMs) {
+	}
+
+	public record ErrorPayload(String message) {
 	}
 
 	private String title(String question) {

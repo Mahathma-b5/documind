@@ -22,6 +22,11 @@ public class LocalFakeChatModel implements ChatModel {
 
 	private final AtomicInteger calls = new AtomicInteger();
 	private final AtomicReference<String> lastPrompt = new AtomicReference<>();
+	private final java.util.concurrent.atomic.AtomicBoolean failStream = new java.util.concurrent.atomic.AtomicBoolean();
+
+	public void failNextStream() {
+		failStream.set(true);
+	}
 
 	public int calls() {
 		return calls.get();
@@ -40,6 +45,9 @@ public class LocalFakeChatModel implements ChatModel {
 	@Override
 	public Flux<ChatResponse> stream(Prompt prompt) {
 		calls.incrementAndGet();
+		if (failStream.getAndSet(false)) {
+			return Flux.error(new IllegalStateException("model failure"));
+		}
 		String[] parts = answer(prompt).split("(?<= )");
 		return Flux.fromArray(parts).map(part -> new ChatResponse(List.of(new Generation(new AssistantMessage(part)))));
 	}

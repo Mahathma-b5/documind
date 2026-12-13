@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AppHeading } from "@/components/app-heading";
@@ -8,6 +8,7 @@ import { ChatWorkspace } from "@/components/chat-workspace";
 import { Button } from "@/components/ui/button";
 import { api, ApiClientError, type User } from "@/lib/api";
 import type { ChatReply, ConversationDetail, ConversationMessage, ConversationSummary } from "@/lib/chat";
+import { readChatStream } from "@/lib/sse";
 import type { DocumentSummary } from "@/lib/documents";
 import Link from "next/link";
 
@@ -23,6 +24,8 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [liveMessages, setLiveMessages] = useState<ConversationMessage[] | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const fail = useCallback(
     (caught: unknown, fallback: string) => {
@@ -95,27 +98,86 @@ export default function ChatPage() {
     }
   }
 
+  function questionBody(question: string) {
+    const body: { question: string; conversationId?: string; documentIds?: string[] } = { question };
+    if (activeId) {
+      body.conversationId = activeId;
+    }
+    if (selectedDocumentIds.length > 0) {
+      body.documentIds = selectedDocumentIds;
+    }
+    return body;
+  }
+
+  async function loadReply(conversationId: string) {
+    const detail = await api<ConversationDetail>(`/api/conversations/${conversationId}`);
+    const listed = await api<ConversationSummary[]>("/api/conversations");
+    setActiveId(conversationId);
+    setMessages(detail.messages);
+    setConversations(listed);
+    setLiveMessages(null);
+  }
+
+  async function sendWithoutStream(question: string) {
+    const reply = await api<ChatReply>("/api/chat", { method: "POST", body: JSON.stringify(questionBody(question)) });
+    await loadReply(reply.conversationId);
+  }
+
   async function send(question: string) {
     setSending(true);
     setError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const now = new Date().toISOString();
+    setLiveMessages([
+      ...messages,
+      { id: "pending-user", role: "USER", content: question, citations: [], latencyMs: null, createdAt: now },
+      { id: "pending-assistant", role: "ASSISTANT", content: "", citations: [], latencyMs: null, createdAt: now },
+    ]);
     try {
-      const body: { question: string; conversationId?: string; documentIds?: string[] } = { question };
-      if (activeId) {
-        body.conversationId = activeId;
+      let conversationFromDone: string | null = null;
+      await readChatStream(questionBody(question), controller.signal, (event) => {
+        if (event.type === "token") {
+          setLiveMessages((current) => {
+            if (current == null) {
+              return current;
+            }
+            return current.map((message) =>
+              message.id === "pending-assistant" ? { ...message, content: message.content + event.text } : message,
+            );
+          });
+        }
+        if (event.type === "citations") {
+          setLiveMessages((current) => {
+            if (current == null) {
+              return current;
+            }
+            return current.map((message) =>
+              message.id === "pending-assistant" ? { ...message, citations: event.citations } : message,
+            );
+          });
+        }
+        if (event.type === "done") {
+          conversationFromDone = event.conversationId;
+        }
+      });
+      if (conversationFromDone == null) {
+        throw new Error("Stream ended early");
       }
-      if (selectedDocumentIds.length > 0) {
-        body.documentIds = selectedDocumentIds;
+      await loadReply(conversationFromDone);
+    } catch {
+      if (controller.signal.aborted) {
+        return;
       }
-      const reply = await api<ChatReply>("/api/chat", { method: "POST", body: JSON.stringify(body) });
-      const detail = await api<ConversationDetail>(`/api/conversations/${reply.conversationId}`);
-      const listed = await api<ConversationSummary[]>("/api/conversations");
-      setActiveId(reply.conversationId);
-      setMessages(detail.messages);
-      setConversations(listed);
-    } catch (caught) {
-      fail(caught, "Could not send that question.");
+      setLiveMessages(null);
+      try {
+        await sendWithoutStream(question);
+      } catch (fallback) {
+        fail(fallback, "Could not send that question.");
+      }
     } finally {
       setSending(false);
+      abortRef.current = null;
     }
   }
 
@@ -154,7 +216,7 @@ export default function ChatPage() {
       <ChatWorkspace
         conversations={conversations}
         activeId={activeId}
-        messages={messages}
+        messages={liveMessages ?? messages}
         documents={documents}
         selectedDocumentIds={selectedDocumentIds}
         loading={loading}
@@ -179,6 +241,7 @@ export default function ChatPage() {
         onSend={(question) => {
           void send(question);
         }}
+        onStop={() => abortRef.current?.abort()}
       />
     </main>
   );

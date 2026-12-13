@@ -52,6 +52,8 @@ app:
     min-similarity: ${RETRIEVAL_MIN_SIMILARITY:0.0}
     history-turns: 3
     snippet-chars: 240
+  chat:
+    stream-timeout-ms: ${CHAT_STREAM_TIMEOUT_MS:60000}
 
 management:
   endpoints:

@@ -2,7 +2,10 @@ package com.documind.security;
 
 import java.util.List;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
@@ -55,6 +58,8 @@ public class SecurityConfig {
 				.exceptionHandling(handling -> handling.authenticationEntryPoint(errors::unauthorized)
 						.accessDeniedHandler(errors::forbidden))
 				.authorizeHttpRequests(auth -> auth
+						.requestMatchers(new DispatcherTypeRequestMatcher(DispatcherType.ASYNC))
+						.permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/logout")
 						.permitAll()
 						.requestMatchers("/api/health", "/actuator/health", "/actuator/health/**").permitAll()

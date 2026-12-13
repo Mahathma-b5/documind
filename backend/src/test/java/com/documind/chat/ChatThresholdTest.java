@@ -53,6 +53,25 @@ class ChatThresholdTest extends PostgresTestSupport {
 		assertThat(chatModel.calls()).isEqualTo(before);
 	}
 
+	@Test
+	void streamAlsoSkipsTheChatModelWhenNothingIsRelevant() throws Exception {
+		Cookie owner = register("threshold-stream@example.com");
+		mockMvc.perform(multipart("/api/documents")
+				.file(new MockMultipartFile("file", "notes.txt", "text/plain",
+						"Another warehouse note.".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+				.cookie(owner))
+				.andExpect(status().isAccepted());
+
+		int before = chatModel.calls();
+		String body = SseBodies.read(mockMvc, mockMvc.perform(post("/api/chat/stream").cookie(owner)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"question\":\"What is the warehouse note?\"}")));
+		assertThat(chatModel.calls()).isEqualTo(before);
+		assertThat(body).contains(PromptBuilder.REFUSAL);
+		assertThat(body.indexOf("event:citations")).isGreaterThan(body.indexOf("event:token"));
+		assertThat(body.indexOf("event:done")).isGreaterThan(body.indexOf("event:citations"));
+	}
+
 	private Cookie register(String email) throws Exception {
 		MvcResult result = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"email\":\"" + email + "\",\"password\":\"correct-horse\"}"))

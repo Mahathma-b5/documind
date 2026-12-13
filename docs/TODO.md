@@ -7,4 +7,5 @@
 - Retrieval uses the current question only. Conversation history is sent to the chat model but is not part of the vector search.
 - Bedrock chat and embeddings have not been executed. There is no AWS account on this machine.
 - Rate limiting, request-id logging, security headers, and coverage gates are not in place yet.
-- The chat page does not stream tokens yet. It waits for the full answer.
+- Stopping a stream keeps the partial text on screen, but that partial answer is not saved.
+- Retrieval quality has not been measured. `local-fake` vectors are not Titan vectors.

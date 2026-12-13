@@ -23,3 +23,13 @@ The chat screen is a client component that calls the same cookie-authenticated A
 Assistant text is rendered as React text, not as HTML. A marker such as [1] becomes a button only when that index is in the citations returned by the API. Clicking it opens a panel with the snippet, file name, and page. Anything that looks like HTML or markdown stays visible as characters, so a chunk cannot inject a script into the page.
 
 The transcript region is `aria-live="polite"` so a later streaming update can be announced. The question box has a label, and citation chips expose the document name and page to the keyboard. Dark mode uses the same CSS variables as the rest of the app. The documents page and the chat page link to each other. The route check sends an anonymous visitor from `/chat` to the login page.
+
+## Phase 6: Streaming
+
+`POST /api/chat/stream` returns `text/event-stream`. The browser cannot use `EventSource` for this, because that API only does GET and cannot send the JSON question. The page uses `fetch` with `credentials: "include"` and reads the body as a stream. A Stop button aborts that fetch.
+
+The server checks the user, the conversation, and the document ids on the request thread, so a missing or foreign id is still a normal 404. The model call runs on a small worker pool. If the client disconnects or the emitter times out, the pool task is cancelled and the Reactor subscription is disposed, so a Bedrock call is not left running. The assistant message is stored only after generation finishes. A stopped or failed stream does not leave a half-written answer.
+
+Events are `token`, then `citations` once, then `done` with the assistant message id, the conversation id, and the latency. `done` includes the conversation id even though the required fields are the message id and latency, because the client has to reload that conversation. An `error` event carries a fixed sentence and not the exception text, so a model failure cannot leak document text into the browser. If the stream fails, the page calls the non-streaming endpoint.
+
+Spring Security does not keep a session. The async continuation of an SSE response would otherwise fail the authentication check, because the cookie filter does not run again on that dispatch. Async dispatches are permitted. The user id was already taken from the cookie on the original request.

@@ -21,6 +21,7 @@ export function ChatWorkspace({
   onDelete,
   onToggleDocument,
   onSend,
+  onStop,
 }: {
   conversations: ConversationSummary[];
   activeId: string | null;
@@ -35,6 +36,7 @@ export function ChatWorkspace({
   onDelete: (id: string) => void;
   onToggleDocument: (id: string) => void;
   onSend: (question: string) => void;
+  onStop: () => void;
 }) {
   const [draft, setDraft] = useState("");
   const [citation, setCitation] = useState<Citation | null>(null);
@@ -168,9 +170,15 @@ export function ChatWorkspace({
             className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             placeholder="Ask about your documents"
           />
-          <Button type="submit" disabled={sending || draft.trim().length === 0}>
-            Send
-          </Button>
+          {sending ? (
+            <Button type="button" onClick={onStop}>
+              Stop
+            </Button>
+          ) : (
+            <Button type="submit" disabled={draft.trim().length === 0}>
+              Send
+            </Button>
+          )}
         </form>
       </section>
     </div>

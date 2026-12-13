@@ -20,6 +20,7 @@ const handlers = {
   onDelete: vi.fn(),
   onToggleDocument: vi.fn(),
   onSend: vi.fn(),
+  onStop: vi.fn(),
 };
 
 function message(overrides: Partial<ConversationMessage> & Pick<ConversationMessage, "id" | "role" | "content">): ConversationMessage {
