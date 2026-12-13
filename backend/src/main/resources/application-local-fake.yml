@@ -1,0 +1,6 @@
+# Default profile. Embeddings are computed in-process. No AWS client is created.
+spring:
+  ai:
+    model:
+      chat: none
+      embedding: none

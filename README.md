@@ -18,7 +18,7 @@ flowchart LR
 
 The API connects to Postgres. Flyway creates `users`, enables pgvector, and creates `documents` and `chunks`. `GET /api/health` returns `{"status":"ok"}`. Actuator exposes `GET /actuator/health`. Both stay public. Every other route requires the `documind_access` cookie.
 
-Upload accepts a PDF, text, or Markdown file up to 20 MB. The API does not keep the original file. It extracts text, splits it into overlapping chunks, embeds those chunks, and stores only the chunks. Local runs and tests use a deterministic fake embedding model. Set `AI_MODEL_EMBEDDING=bedrock-titan` to call Amazon Titan Text Embeddings V2 through the default AWS credential chain.
+Upload accepts a PDF, text, or Markdown file up to 20 MB. The API does not keep the original file. It extracts text, splits it into overlapping chunks, embeds those chunks, and stores only the chunks. The default Spring profile is `local-fake`: embeddings are computed in-process and AWS is not called. `SPRING_PROFILES_ACTIVE=bedrock` is the opt-in that calls Amazon Titan Text Embeddings V2 through the default AWS credential chain.
 
 ## Setup
 
@@ -49,13 +49,12 @@ cd frontend && npm install && npm run dev
 | `NEXT_PUBLIC_API_URL` | Origin the browser uses for the API. Baked in at frontend build time |
 | `JWT_SECRET` | HS256 key for the access cookie. At least 32 bytes. The API refuses to start without it |
 | `FRONTEND_ORIGIN` | Single browser origin allowed to call the API with credentials |
-| `AWS_REGION` | Region for Bedrock. The API does not read access keys from the environment |
-| `AI_MODEL_EMBEDDING` | `none` uses the local fake model. `bedrock-titan` calls Titan Text Embeddings V2 |
-| `SPRING_PROFILES_ACTIVE` | `local-fake` (the default) or `test` selects the fake model. Do not combine `local-fake` with `bedrock-titan` |
+| `SPRING_PROFILES_ACTIVE` | `local-fake` by default. Set `bedrock` to call Titan. Tests also activate `test` so ingestion runs on the calling thread |
+| `AWS_REGION` | Region read by the `bedrock` profile. The API does not read access keys from the environment |
 | `CHUNK_SIZE_TOKENS`, `CHUNK_OVERLAP_TOKENS` | Chunk window and overlap, counted as whitespace-separated words |
 | `PORT` | API port. Compose sets `8080` |
 
-Bedrock uses the default AWS credential chain (environment, profile, or role). Do not commit access keys. The IAM action for embeddings is `bedrock:InvokeModel`.
+The `bedrock` profile uses the default AWS credential chain (environment, profile, or role). Do not commit access keys. The IAM action for embeddings is `bedrock:InvokeModel`. Compose, local runs, tests, and CI stay on `local-fake` until that profile is selected.
 
 ## Tests
 

@@ -20,6 +20,7 @@ jobs:
           cache: maven
       - run: ./mvnw -B test
         env:
+          SPRING_PROFILES_ACTIVE: local-fake
           TESTCONTAINERS_RYUK_DISABLED: "true"
 
   frontend:

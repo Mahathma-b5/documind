@@ -6,7 +6,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@ActiveProfiles("test")
+@ActiveProfiles({ "local-fake", "test" })
 public abstract class PostgresTestSupport {
 
 	public static final String JWT_SECRET = "test-secret-key-must-be-at-least-32b";

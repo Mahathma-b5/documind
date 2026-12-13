@@ -1,0 +1,14 @@
+# Opt-in profile. Start with SPRING_PROFILES_ACTIVE=bedrock.
+# Credentials come from the default AWS chain. This file does not contain keys.
+spring:
+  ai:
+    model:
+      chat: none
+      embedding: bedrock-titan
+    bedrock:
+      aws:
+        region: ${AWS_REGION:us-east-1}
+      titan:
+        embedding:
+          model: amazon.titan-embed-text-v2:0
+          input-type: TEXT
