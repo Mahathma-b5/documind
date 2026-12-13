@@ -1,37 +1,47 @@
 # DocuMind
 
-A document question-and-answer app. This repository contains a Next.js UI, a Spring Boot API, and PostgreSQL with pgvector. Sign-in and document upload are in place. Retrieval and cited answers come in later phases.
+DocuMind answers questions about documents you upload. The answer is written from retrieved chunks of those documents, and each citation points at a file and a page.
 
-## Local layout
+The repository is a Next.js UI and a Spring Boot API. PostgreSQL stores users, documents, chunks, and 1024-dimension embeddings with pgvector. The default profile, `local-fake`, never calls AWS. Amazon Bedrock is used only when `SPRING_PROFILES_ACTIVE=bedrock`.
+
+![Demo](docs/demo.gif)
+
+Demo GIF: not recorded yet.
+
+Live app: not deployed yet.
+
+## Architecture
 
 ```mermaid
 flowchart LR
   browser[Browser]
-  web[Next.js frontend]
+  alb[Load balancer]
+  web[Next.js]
   api[Spring Boot API]
-  db[(Postgres with pgvector)]
+  db[(Postgres and pgvector)]
+  bedrock[Amazon Bedrock]
 
-  browser --> web
-  browser --> api
+  browser --> alb
+  alb --> web
+  alb --> api
   api --> db
+  api --> bedrock
 ```
 
-The API connects to Postgres. Flyway creates `users`, enables pgvector, and creates `documents` and `chunks`. `GET /api/health` returns `{"status":"ok"}`. Actuator exposes `GET /actuator/health`. Both stay public. Every other route requires the `documind_access` cookie.
+Locally there is no load balancer. The browser talks to Next.js on port 3000 and to the API on port 8080. The cookie is host-only, so both ports on `localhost` share it. In production the UI and the API should be one origin. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-Upload accepts a PDF, text, or Markdown file up to 20 MB. The API does not keep the original file. It extracts text, splits it into overlapping chunks, embeds those chunks, and stores only the chunks. The default Spring profile is `local-fake`: embeddings are computed in-process and AWS is not called. `SPRING_PROFILES_ACTIVE=bedrock` is the opt-in that calls Amazon Titan Text Embeddings V2 through the default AWS credential chain.
+## Quick start (`local-fake`)
 
-## Setup
-
-Java 21 (a newer JDK that can compile `--release 21` also works), Node.js 22, and Docker.
+You need Java 21 (or a newer JDK that compiles `--release 21`), Node.js 22, and Docker.
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-The UI is at http://localhost:3000 and the API is at http://localhost:8080.
+The UI is at http://localhost:3000 and the API is at http://localhost:8080. Sign up, upload a PDF, text, or Markdown file, and ask a question on the Chat page. Embeddings and answers are computed in-process. Nothing calls AWS.
 
-To run the processes on the host instead of in containers, load `.env` first so `JWT_SECRET` is set:
+To run the processes on the host, start only Postgres in Docker and load `.env` so `JWT_SECRET` is set:
 
 ```bash
 docker compose up postgres
@@ -39,6 +49,13 @@ set -a && source .env && set +a
 cd backend && ./mvnw spring-boot:run
 cd frontend && npm install && npm run dev
 ```
+
+## Switch to Bedrock
+
+1. Set `SPRING_PROFILES_ACTIVE=bedrock`. Do not also enable `local-fake`. The API refuses to start if both are active.
+2. Leave credentials on the default AWS chain. Set `AWS_REGION`. Set `BEDROCK_CHAT_MODEL` if you do not want the default inference profile in `application-bedrock.yml`.
+3. Delete documents that were uploaded under `local-fake` and upload them again. Fake vectors and Titan vectors are not comparable.
+4. Complete the Bedrock model-access steps in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before the first call.
 
 ## Environment variables
 
@@ -49,35 +66,73 @@ cd frontend && npm install && npm run dev
 | `NEXT_PUBLIC_API_URL` | Origin the browser uses for the API. Baked in at frontend build time |
 | `JWT_SECRET` | HS256 key for the access cookie. At least 32 bytes. The API refuses to start without it |
 | `FRONTEND_ORIGIN` | Single browser origin allowed to call the API with credentials |
-| `SPRING_PROFILES_ACTIVE` | `local-fake` by default. Set `bedrock` to call Titan. Tests also activate `test` so ingestion runs on the calling thread |
-| `AWS_REGION` | Region read by the `bedrock` profile. The API does not read access keys from the environment |
+| `SPRING_PROFILES_ACTIVE` | `local-fake` by default. Set `bedrock` to call Bedrock |
+| `AWS_REGION` | Region used only by the `bedrock` profile. Access keys are not read from this file |
+| `BEDROCK_CHAT_MODEL` | Bedrock chat model or inference profile id. Used only by the `bedrock` profile |
 | `CHUNK_SIZE_TOKENS`, `CHUNK_OVERLAP_TOKENS` | Chunk window and overlap, counted as whitespace-separated words |
-| `PORT` | API port. Compose sets `8080` |
-
-The `bedrock` profile uses the default AWS credential chain (environment, profile, or role). Do not commit access keys. The IAM action for embeddings is `bedrock:InvokeModel`. Compose, local runs, tests, and CI stay on `local-fake` until that profile is selected.
+| `RETRIEVAL_TOP_K` | How many chunks are retrieved. Default 5 |
+| `RETRIEVAL_MIN_SIMILARITY` | Minimum cosine similarity. Default 0. Below this, the API refuses without calling the chat model |
+| `COOKIE_SECURE` | `auto` (Secure except on localhost), `true`, or `false` |
+| `LOGIN_PER_MINUTE`, `CHAT_PER_MINUTE` | Rate limits. Chat and the stream share the chat limit |
+| `CHAT_STREAM_TIMEOUT_MS` | How long a stream may stay open. Default 60000 |
+| `PORT` | API port. Compose sets 8080 |
 
 ## Tests
 
 ```bash
-cd backend && ./mvnw test
-cd frontend && npm test && npm run lint && npm run build
+cd backend && ./mvnw verify
+cd frontend && npm test -- --coverage && npm run lint && npm run build
 ```
 
-GitHub Actions runs those checks on every pull request and push to `main`, and it builds both images.
+`./mvnw verify` runs the tests and the JaCoCo check. The evaluation harness is tagged `eval` and is excluded. Run it with:
+
+```bash
+cd backend && ./mvnw -Dgroups=eval -Dsurefire.excludedGroups=none test
+```
+
+That command rewrites [docs/evaluation.md](docs/evaluation.md). GitHub Actions runs the backend verify job, the frontend lint, test, coverage, and build, and both Docker image builds.
+
+## API
+
+All of these except the public routes require the `documind_access` cookie. Another user's document or conversation is a 404.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/auth/register` | Create an account and set the cookie. Public |
+| POST | `/api/auth/login` | Set the cookie. Public. Rate limited |
+| POST | `/api/auth/logout` | Clear the cookie. Public |
+| GET | `/api/auth/me` | Current user |
+| POST | `/api/documents` | Upload a file. Returns 202 while ingestion finishes |
+| GET | `/api/documents` | List the current user's documents |
+| GET | `/api/documents/{id}` | One document |
+| DELETE | `/api/documents/{id}` | Delete a document and its chunks |
+| POST | `/api/chat` | Ask a question. Body: `question`, optional `documentIds`, optional `conversationId` |
+| POST | `/api/chat/stream` | Same body. `text/event-stream` with `token`, `citations`, `done`, and `error` |
+| GET | `/api/conversations` | List conversations |
+| GET | `/api/conversations/{id}` | Messages and citations |
+| DELETE | `/api/conversations/{id}` | Delete a conversation |
+| GET | `/api/health`, `/actuator/health` | Public health checks |
+
+Errors are JSON: `status`, `error`, `message`, `timestamp`, `path`. Rate limits add `Retry-After`.
 
 ## Design decisions
 
-- **Spring Boot 3.5.16, not Boot 4.** The API stack is Boot 3.x. Spring Initializr no longer generates 3.x projects, so the parent version is set directly and the starters are the Boot 3 names (`spring-boot-starter-web`, not `starter-webmvc`).
-- **Spring AI 1.1.8, not the 2.x line.** 1.1.x is the release line that supports Spring Boot 3.5. 2.x targets Boot 4. The BOM manages the Bedrock starter. Chat auto-config is turned off with `spring.ai.model.chat=none` until the chat phase.
-- **Titan Text Embeddings V2 defaults to 1024 dimensions.** The model id is `amazon.titan-embed-text-v2:0`. Spring AI 1.1.8's Titan request type does not send a dimensions field, and AWS uses 1024 when that field is absent. `chunks.embedding` is `vector(1024)`.
-- **Chunks live in our table.** Spring AI's vector-store starter would create its own schema and would not know about `user_id` or `ON DELETE CASCADE`. `JdbcTemplate` writes and searches `chunks`. Spring AI is used only as the `EmbeddingModel`.
-- **The original file is not stored.** After text is extracted, the bytes exist only in the ingestion job's memory. A failed job rolls back any chunks from that attempt and marks the document `FAILED`.
-- **One Postgres image, `pgvector/pgvector:pg16`.** `V2__enable_pgvector` creates the extension. Rows and embeddings share this database.
-- **The access token is an httpOnly cookie.** `POST /api/auth/register` and `POST /api/auth/login` set `documind_access`. JavaScript cannot read it. `GET /api/auth/me` is the authenticated check. `POST /api/auth/logout` clears the cookie. Register, login, and logout stay public so an expired cookie can still be cleared.
-- **Next.js 16 calls the route gate `src/proxy.ts`.** It is the old middleware file. It only checks that the cookie is present. `GET /api/auth/me` is what checks the signature.
-- **`NEXT_PUBLIC_API_URL` points at localhost.** The page runs in the browser, so the API host is the machine's published port, not the Compose service name `backend`.
-- **Java bytecode target is 21.** CI uses Temurin 21. Local JDKs newer than 21 can compile that target.
+- **pgvector, in the same Postgres.** Embeddings sit next to the rows they describe. One database, one backup, and a cosine index (`vector_cosine_ops`) for the search. A separate vector service would mean a second store to keep in sync with `user_id`.
+- **Our own `chunks` table.** Spring AI's vector-store starter would own the schema and would not know about `user_id` or `ON DELETE CASCADE`. The API writes vectors with `JdbcTemplate`. Spring AI is only the embedding and chat models.
+- **Chunk size 800 words, overlap 100.** A token here is a whitespace-separated word, which is a rough stand-in for the model tokenizer. Overlap keeps a sentence that falls on a boundary in two chunks so a question can still hit it. Both numbers are configuration.
+- **Similarity threshold.** Cosine distance from pgvector is turned into similarity with `1 - distance`. If no chunk clears the threshold, the API returns "I couldn't find that in your documents" and does not call the chat model.
+- **Cookie auth.** The JWT is an httpOnly, SameSite=Lax cookie. JavaScript cannot read it, so a script in a document cannot exfiltrate the token. `Secure` is configurable. The browser sends that cookie to the API only when the page and the API are the same site, which is why production should put both behind one domain or one reverse proxy.
+- **SSE over fetch.** `EventSource` cannot POST a JSON question. The chat page uses `fetch` with `credentials: "include"` and reads the stream. Stop aborts the request, and the server drops the model subscription.
 
-## Not built yet
+More of the reasoning is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
-Retrieval, citations, streaming chat, and the evaluation harness.
+## Known limitations
+
+- Scanned PDFs have no extractable text. They are marked failed. There is no OCR.
+- Retrieval uses only the current question. The last three turns are sent to the chat model, but they are not part of the vector search.
+- The original file is not stored. Only extracted chunks and embeddings are kept.
+- A stopped stream leaves the partial text on screen and does not save it.
+
+## Evaluation
+
+[docs/evaluation.md](docs/evaluation.md) is the latest harness output. A `local-fake` run is labeled **NOT VALID** and is only a plumbing check. Quote retrieval numbers only from a `bedrock` run of that file. The questions and source documents are in [docs/eval](docs/eval).

@@ -55,3 +55,7 @@ The cookie `Secure` flag is `COOKIE_SECURE`: `auto` (secure except on localhost)
 The frontend sends `X-Content-Type-Options`, `X-Frame-Options`, and a Content-Security-Policy. The policy allows inline scripts because the theme snippet in the layout is inline. `connect-src` includes the API origin from `NEXT_PUBLIC_API_URL`.
 
 JaCoCo checks line coverage of the service classes as one group, with a minimum of 0.80, during `mvn verify`. The check passed on 2026-12-13. Frontend coverage is the Vitest v8 report in CI. `npm audit` on that date reported 0 vulnerabilities. A full Maven CVE database check was not run, because the NVD feed is a large download and now expects an API key.
+
+## Phase 9: How to run it and where it would live
+
+The README is the map: local-fake first, Bedrock as an explicit switch, and the reasons for pgvector, a hand-written chunks table, the chunk window, the similarity cutoff, the cookie, and streaming with fetch. [docs/DEPLOYMENT.md](DEPLOYMENT.md) is the AWS shape: one load balancer so the cookie is same-origin, Fargate for both processes, RDS with pgvector, and a task role that can invoke Bedrock and does not carry access keys. A Terraform stack was not added. The document is the plan, and applying infrastructure was out of scope.

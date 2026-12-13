@@ -9,3 +9,5 @@
 - The frontend Content-Security-Policy allows inline scripts because the theme snippet is inline.
 - Rate limiting uses the socket address, not a forwarded header. A reverse proxy must sit in front before that address means the real client.
 - Retrieval quality has not been measured on Bedrock. `docs/evaluation.md` is a local-fake plumbing check and is marked NOT VALID.
+- There is no Terraform stack. `docs/DEPLOYMENT.md` describes the AWS layout and is not applied.
+- A demo GIF and a live URL are not recorded yet. The README marks both as placeholders.
