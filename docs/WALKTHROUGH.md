@@ -15,3 +15,11 @@ The prompt tells the model to answer only from numbered chunks, to cite them as 
 Follow-up questions include the last three turns in the prompt so the model can see what was just said. Retrieval still embeds only the current question. A follow-up like "what about the second one?" can retrieve the wrong chunks, because the database never sees the earlier turn. That is a known limitation.
 
 `local-fake` registers a chat model that quotes the top chunk and emits [1] plus an invalid [99]. `spring.ai.model.chat=none` stops Spring AI from building a Bedrock client. The `bedrock` profile is the only place that sets `bedrock-converse`. Startup fails if both profiles are on, if `JWT_SECRET` is shorter than 32 bytes (checked when the JWT signer is created), or if the configured embedding dimension is not 1024.
+
+## Phase 5: Chat page
+
+The chat screen is a client component that calls the same cookie-authenticated API as the documents page. Types for conversations, messages, and citations live next to the fetch helper. They are written by hand to match the Java records. Generating them from an OpenAPI file would need the API running during the frontend build, and CI builds the frontend without starting Spring. A generated client would not be more correct in this setup.
+
+Assistant text is rendered as React text, not as HTML. A marker such as [1] becomes a button only when that index is in the citations returned by the API. Clicking it opens a panel with the snippet, file name, and page. Anything that looks like HTML or markdown stays visible as characters, so a chunk cannot inject a script into the page.
+
+The transcript region is `aria-live="polite"` so a later streaming update can be announced. The question box has a label, and citation chips expose the document name and page to the keyboard. Dark mode uses the same CSS variables as the rest of the app. The documents page and the chat page link to each other. The route check sends an anonymous visitor from `/chat` to the login page.

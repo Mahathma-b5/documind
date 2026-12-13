@@ -8,8 +8,8 @@ export default function Home() {
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-4 px-6 py-16">
       <AppHeading />
       <p className="text-muted-foreground">
-        Sign in to upload a PDF, text, or Markdown file. Cited answers are not in
-        this phase yet. The browser calls the API at {apiBaseUrl}.
+        Sign in to upload a PDF, text, or Markdown file and ask questions about it.
+        The browser calls the API at {apiBaseUrl}.
       </p>
       <p className="flex gap-4 text-sm">
         <Link href="/login" className="underline-offset-4 hover:underline">

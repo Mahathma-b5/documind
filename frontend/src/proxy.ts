@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const authPage = pathname === "/login" || pathname === "/register";
 
-  if (!loggedIn && pathname.startsWith("/documents")) {
+  if (!loggedIn && (pathname.startsWith("/documents") || pathname.startsWith("/chat"))) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (loggedIn && authPage) {
@@ -17,5 +17,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/login", "/register", "/documents", "/documents/:path*"],
+  matcher: ["/login", "/register", "/documents", "/documents/:path*", "/chat", "/chat/:path*"],
 };

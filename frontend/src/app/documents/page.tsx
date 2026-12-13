@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type DragEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AppHeading } from "@/components/app-heading";
@@ -133,7 +134,15 @@ export default function DocumentsPage() {
         <div>
           <AppHeading />
           <h2 className="mt-2 text-lg font-medium">Documents</h2>
-          {email ? <p className="text-sm text-muted-foreground">Signed in as {email}</p> : null}
+          <nav aria-label="Primary" className="mt-2 flex gap-4 text-sm">
+            <Link href="/documents" aria-current="page" className="font-medium">
+              Documents
+            </Link>
+            <Link href="/chat" className="underline-offset-4 hover:underline">
+              Chat
+            </Link>
+          </nav>
+          {email ? <p className="mt-1 text-sm text-muted-foreground">Signed in as {email}</p> : null}
         </div>
         <Button type="button" variant="outline" onClick={logout} disabled={loggingOut}>
           {loggingOut ? "Logging out..." : "Log out"}
