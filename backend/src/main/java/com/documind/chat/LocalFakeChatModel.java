@@ -2,6 +2,7 @@ package com.documind.chat;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -18,30 +19,39 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 
+import com.documind.ingestion.TokenNormalizer;
+import com.documind.ingestion.TokenNormalizer.Span;
+
 import reactor.core.publisher.Flux;
 
 /**
  * Deterministic stand-in for a Bedrock chat model. It quotes the one or two passages in the
  * retrieved chunks with the most keyword overlap with the question, cites them as [n], and adds
  * an invalid [99] marker so citation filtering can be tested without AWS. Passages split on
- * sentence punctuation, newlines, and bullet characters. A quote longer than {@link #QUOTE_LIMIT}
- * characters is cut to a window around the matching keywords. This is not a language model.
+ * sentence punctuation, newlines, and bullet characters. Overlap uses the same stemming as the
+ * local-fake embedder. When the best passage is only a short heading, the next one or two lines
+ * under it are quoted as well. A quote longer than {@link #QUOTE_LIMIT} characters is cut to a
+ * window around the matching keywords. This is not a language model.
  */
 public class LocalFakeChatModel implements ChatModel {
 
 	static final int QUOTE_LIMIT = 300;
 
+	private static final int HEADING_MAX_CHARS = 48;
+
+	private static final int HEADING_MAX_WORDS = 6;
+
+	private static final int LINES_UNDER_HEADING = 2;
+
 	private static final Pattern CHUNK_HEADER = Pattern.compile("Context chunk \\[(\\d+)][^\\n]*\\n");
 
-	private static final Set<String> STOPWORDS = Set.of(
-			"a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
-			"what", "which", "who", "whom", "whose", "when", "where", "why", "how",
-			"of", "in", "on", "at", "to", "for", "and", "or", "but", "nor", "with", "from", "by",
-			"about", "into", "over", "after", "before", "it", "its", "this", "that",
-			"these", "those", "do", "does", "did", "can", "could", "should", "would",
-			"will", "just", "than", "then", "so", "if", "as", "not", "no", "yes",
-			"i", "you", "he", "she", "we", "they", "them", "his", "her", "our", "your", "their",
-			"me", "my", "have", "has", "had", "there", "here");
+	private static final Set<String> VERBS = Set.of(
+			"is", "are", "was", "were", "be", "been", "being", "am",
+			"have", "has", "had", "do", "does", "did",
+			"can", "could", "should", "would", "will",
+			"built", "build", "made", "make", "led", "lead", "ran", "run",
+			"wrote", "write", "went", "go", "came", "come", "got", "get",
+			"gave", "give", "took", "take", "said", "say");
 
 	private final AtomicInteger calls = new AtomicInteger();
 	private final AtomicReference<String> lastPrompt = new AtomicReference<>();
@@ -104,20 +114,36 @@ public class LocalFakeChatModel implements ChatModel {
 			int bodyStart = matcher.end();
 			int bodyEnd = prompt.indexOf("\nContext chunk [", bodyStart);
 			String body = bodyEnd < 0 ? prompt.substring(bodyStart) : prompt.substring(bodyStart, bodyEnd);
-			for (String sentence : sentences(body)) {
-				scored.add(new ScoredSentence(chunk, order++, overlap(question, sentence), sentence));
+			for (Line line : lines(body)) {
+				scored.add(new ScoredSentence(chunk, order++, overlap(question, line.text()), line.text(),
+						heading(line.text(), line.bullet())));
 			}
 		}
-		scored.sort(Comparator.comparingInt(ScoredSentence::score).reversed()
-				.thenComparingInt(ScoredSentence::chunk)
-				.thenComparingInt(ScoredSentence::order));
 		if (scored.isEmpty()) {
 			return List.of();
 		}
+		List<ScoredSentence> ranked = new ArrayList<>(scored);
+		ranked.sort(Comparator.comparingInt(ScoredSentence::score).reversed()
+				.thenComparingInt(ScoredSentence::chunk)
+				.thenComparingInt(ScoredSentence::order));
+		ScoredSentence best = ranked.get(0);
 		List<ScoredSentence> picked = new ArrayList<>();
-		picked.add(scored.get(0));
-		if (scored.size() > 1 && scored.get(1).score() > 0) {
-			picked.add(scored.get(1));
+		picked.add(best);
+		if (best.heading()) {
+			int added = 0;
+			for (ScoredSentence candidate : scored) {
+				if (candidate.chunk() == best.chunk() && candidate.order() > best.order()) {
+					picked.add(candidate);
+					added++;
+					if (added == LINES_UNDER_HEADING) {
+						break;
+					}
+				}
+			}
+			return picked;
+		}
+		if (ranked.size() > 1 && ranked.get(1).score() > 0) {
+			picked.add(ranked.get(1));
 		}
 		return picked;
 	}
@@ -132,29 +158,32 @@ public class LocalFakeChatModel implements ChatModel {
 		return end < 0 ? prompt.substring(from).trim() : prompt.substring(from, end).trim();
 	}
 
-	private static List<String> sentences(String body) {
-		List<String> sentences = new ArrayList<>();
+	private static List<Line> lines(String body) {
+		List<Line> sentences = new ArrayList<>();
 		StringBuilder current = new StringBuilder();
+		boolean bullet = false;
 		for (int i = 0; i < body.length(); i++) {
 			char character = body.charAt(i);
-			if (character == '\n' || character == '\r' || character == '•') {
-				push(sentences, current);
-				continue;
-			}
-			if ((character == '-' || character == '*') && isBullet(body, i)) {
-				push(sentences, current);
+			if (character == '\n' || character == '\r' || character == '•' || isBullet(body, i)) {
+				push(sentences, current, bullet);
+				bullet = character != '\n' && character != '\r';
 				continue;
 			}
 			current.append(character);
 			if ((character == '.' || character == '!' || character == '?') && boundaryAfter(body, i)) {
-				push(sentences, current);
+				push(sentences, current, bullet);
+				bullet = false;
 			}
 		}
-		push(sentences, current);
+		push(sentences, current, bullet);
 		return sentences;
 	}
 
 	private static boolean isBullet(String body, int index) {
+		char character = body.charAt(index);
+		if (character != '-' && character != '*') {
+			return false;
+		}
 		boolean before = index == 0 || Character.isWhitespace(body.charAt(index - 1));
 		boolean after = index + 1 >= body.length() || Character.isWhitespace(body.charAt(index + 1));
 		return before && after;
@@ -164,12 +193,52 @@ public class LocalFakeChatModel implements ChatModel {
 		return index + 1 >= body.length() || Character.isWhitespace(body.charAt(index + 1));
 	}
 
-	private static void push(List<String> sentences, StringBuilder current) {
+	private static void push(List<Line> sentences, StringBuilder current, boolean bullet) {
 		String sentence = current.toString().trim();
 		current.setLength(0);
 		if (!sentence.isEmpty()) {
-			sentences.add(sentence);
+			sentences.add(new Line(sentence, bullet));
 		}
+	}
+
+	/**
+	 * A heading is a short line that did not come from a bullet and does not contain a verb.
+	 * The lines under it carry the answer more often than the heading text.
+	 */
+	private static boolean heading(String text, boolean bullet) {
+		if (bullet) {
+			return false;
+		}
+		String trimmed = text.trim();
+		if (trimmed.isEmpty() || trimmed.length() > HEADING_MAX_CHARS || endsWithSentence(trimmed)) {
+			return false;
+		}
+		String[] words = trimmed.split("\\s+");
+		if (words.length == 0 || words.length > HEADING_MAX_WORDS) {
+			return false;
+		}
+		for (String word : words) {
+			if (verb(word)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean endsWithSentence(String text) {
+		char last = text.charAt(text.length() - 1);
+		return last == '.' || last == '!' || last == '?';
+	}
+
+	private static boolean verb(String word) {
+		String token = word.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+		if (token.isEmpty()) {
+			return false;
+		}
+		if (VERBS.contains(token)) {
+			return true;
+		}
+		return (token.length() >= 5 && token.endsWith("ed")) || (token.length() >= 6 && token.endsWith("ing"));
 	}
 
 	private static String window(String sentence, Set<String> question) {
@@ -214,38 +283,23 @@ public class LocalFakeChatModel implements ChatModel {
 	}
 
 	private static int[] keywordSpan(String text, Set<String> question) {
-		String lower = text.toLowerCase(Locale.ROOT);
 		int start = -1;
 		int end = -1;
-		for (String word : question) {
-			int from = 0;
-			while (from < lower.length()) {
-				int at = lower.indexOf(word, from);
-				if (at < 0) {
-					break;
-				}
-				int stop = at + word.length();
-				if (tokenBoundary(lower, at, stop)) {
-					if (start < 0 || at < start) {
-						start = at;
-					}
-					if (stop > end) {
-						end = stop;
-					}
-				}
-				from = at + 1;
+		for (Span span : TokenNormalizer.contentSpans(text)) {
+			if (!question.contains(span.token())) {
+				continue;
+			}
+			if (start < 0 || span.start() < start) {
+				start = span.start();
+			}
+			if (span.end() > end) {
+				end = span.end();
 			}
 		}
 		if (start < 0) {
 			return new int[] { 0, Math.min(QUOTE_LIMIT, text.length()) };
 		}
 		return new int[] { start, end };
-	}
-
-	private static boolean tokenBoundary(String lower, int start, int end) {
-		boolean before = start == 0 || !Character.isLetterOrDigit(lower.charAt(start - 1));
-		boolean after = end >= lower.length() || !Character.isLetterOrDigit(lower.charAt(end));
-		return before && after;
 	}
 
 	private static int overlap(Set<String> question, String sentence) {
@@ -259,15 +313,12 @@ public class LocalFakeChatModel implements ChatModel {
 	}
 
 	private static Set<String> keywords(String text) {
-		Set<String> words = new java.util.LinkedHashSet<>();
-		for (String token : text.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
-			if (token.length() >= 2 && !STOPWORDS.contains(token)) {
-				words.add(token);
-			}
-		}
-		return words;
+		return new LinkedHashSet<>(TokenNormalizer.contentTokens(text));
 	}
 
-	private record ScoredSentence(int chunk, int order, int score, String text) {
+	private record Line(String text, boolean bullet) {
+	}
+
+	private record ScoredSentence(int chunk, int order, int score, String text, boolean heading) {
 	}
 }

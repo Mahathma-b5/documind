@@ -4,3 +4,9 @@ spring:
     model:
       chat: none
       embedding: none
+
+app:
+  retrieval:
+    # Stemmed bag-of-words hashes. No shared token scores about 0. One shared token on a
+    # resume-sized chunk is higher. 0.06 keeps those hits and refuses an unrelated question.
+    min-similarity: ${RETRIEVAL_MIN_SIMILARITY:0.06}

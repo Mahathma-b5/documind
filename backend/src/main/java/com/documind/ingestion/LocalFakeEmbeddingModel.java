@@ -1,9 +1,7 @@
 package com.documind.ingestion;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.ai.document.Document;
@@ -13,10 +11,18 @@ import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 
 /**
- * Deterministic stand-in for Titan Text Embeddings V2. The same text always maps to the
- * same 1024-float unit vector, so local runs and tests do not call AWS.
+ * Deterministic stand-in for Titan Text Embeddings V2. Each stemmed content word sets one
+ * coordinate of a 1024-float unit vector, so {@code project} and {@code projects} match and
+ * a question with no shared word stays near cosine 0. Local runs and tests do not call AWS.
  */
 public class LocalFakeEmbeddingModel extends AbstractEmbeddingModel {
+
+	/**
+	 * Cutoff used by {@code application-local-fake.yml}. No shared stemmed word is about 0.
+	 * Two shared words on a resume-sized chunk stay above this. An explicit
+	 * {@code RETRIEVAL_MIN_SIMILARITY} still overrides it.
+	 */
+	public static final double MIN_SIMILARITY = 0.06d;
 
 	private final AtomicReference<String> lastEmbedded = new AtomicReference<>();
 
@@ -46,15 +52,20 @@ public class LocalFakeEmbeddingModel extends AbstractEmbeddingModel {
 	}
 
 	static float[] vector(String text) {
-		byte[] seed = text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8);
-		Random random = new Random(seedHash(seed));
 		float[] values = new float[ChunkRepository.DIMENSIONS];
-		double sum = 0;
-		for (int i = 0; i < values.length; i++) {
-			values[i] = random.nextFloat() * 2f - 1f;
-			sum += (double) values[i] * values[i];
+		List<String> tokens = TokenNormalizer.contentTokens(text);
+		if (tokens.isEmpty()) {
+			values[0] = 1f;
+			return values;
 		}
-		float norm = (float) Math.sqrt(sum);
+		for (String token : tokens) {
+			values[bucket(token)] += 1f;
+		}
+		float norm = 0f;
+		for (float value : values) {
+			norm += value * value;
+		}
+		norm = (float) Math.sqrt(norm);
 		if (norm == 0f) {
 			values[0] = 1f;
 			return values;
@@ -65,11 +76,11 @@ public class LocalFakeEmbeddingModel extends AbstractEmbeddingModel {
 		return values;
 	}
 
-	private static long seedHash(byte[] seed) {
+	private static int bucket(String token) {
 		long hash = 1125899906842597L;
-		for (byte value : seed) {
-			hash = 31 * hash + (value & 0xff);
+		for (int i = 0; i < token.length(); i++) {
+			hash = 31 * hash + token.charAt(i);
 		}
-		return hash;
+		return (int) Math.floorMod(hash, ChunkRepository.DIMENSIONS);
 	}
 }

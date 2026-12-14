@@ -2,6 +2,8 @@ package com.documind.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -72,6 +74,34 @@ class LocalFakeChatModelTest {
 	}
 
 	@Test
+	void stemsProjectSoAPluralLineMatches() {
+		String answer = answer("What is the capstone project about?", List.of(
+				chunk(1, "The capstone projects shipped a document tool. Unrelated note about tides.")));
+
+		assertThat(answer).startsWith("[1] The capstone projects shipped a document tool.");
+		assertThat(answer).doesNotContain("Unrelated note");
+		assertThat(answer).endsWith(" [99]");
+	}
+
+	@Test
+	void quotesTheBulletsUnderTheCapstoneHeading() {
+		String answer = answer("What is the capstone project about?", List.of(chunk(1, resume())));
+
+		assertThat(answer).isEqualTo("[1] Capstone Projects "
+				+ "[1] Built DocuMind so people can ask questions about uploaded documents "
+				+ "[1] Citations name the file and the page [99]");
+	}
+
+	@Test
+	void quotesTheBulletsUnderTheAicteHeading() {
+		String answer = answer("What did he work on at AICTE?", List.of(chunk(1, resume())));
+
+		assertThat(answer).isEqualTo("[1] AICTE "
+				+ "[1] Worked on reviews of technical education programs "
+				+ "[1] Coordinated workshops for college faculty [99]");
+	}
+
+	@Test
 	void quotesAMatchingSentenceInFullInsteadOfAFixedPrefix() {
 		String sentence = "The secret color is ultramarine and the rest of this sentence is deliberately long enough "
 				+ "that a fixed prefix of one hundred eighty characters would cut it off before the final word zebra.";
@@ -89,5 +119,17 @@ class LocalFakeChatModelTest {
 
 	private static RetrievedChunk chunk(int index, String content) {
 		return new RetrievedChunk(UUID.randomUUID(), UUID.randomUUID(), "notes.txt", index, content, 0.1d);
+	}
+
+	private static String resume() {
+		try (var in = LocalFakeChatModelTest.class.getResourceAsStream("/local-fake-resume.txt")) {
+			if (in == null) {
+				throw new IllegalStateException("missing local-fake-resume.txt");
+			}
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
+		}
+		catch (IOException exception) {
+			throw new IllegalStateException(exception);
+		}
 	}
 }

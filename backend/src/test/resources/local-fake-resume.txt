@@ -1,0 +1,7 @@
+Capstone Projects
+• Built DocuMind so people can ask questions about uploaded documents
+• Citations name the file and the page
+
+AICTE
+• Worked on reviews of technical education programs
+• Coordinated workshops for college faculty

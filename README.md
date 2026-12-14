@@ -41,7 +41,7 @@ docker compose up --build
 
 The UI is at http://localhost:3000 and the API is at http://localhost:8080. Sign up, upload a PDF, text, or Markdown file, and ask a question on the Chat page. Embeddings and answers are computed in-process. Nothing calls AWS.
 
-`local-fake` does not call a language model. Its chat stand-in splits retrieved chunks on sentence punctuation, newlines, and the bullet characters `•`, `-`, and `*`. It quotes the one or two passages with the highest keyword overlap with the question, ignoring stopwords, and cites them as `[n]`. Each quote is capped at about 300 characters around those keywords. It also emits a bogus `[99]` marker that the API drops. Hash embeddings still choose which chunks are retrieved, so a quoted passage can come from the wrong part of the file. The documents list shows `chunkCount`, the number of chunks stored for that file, on every profile.
+`local-fake` does not call a language model. Its chat stand-in splits retrieved chunks on sentence punctuation, newlines, and the bullet characters `•`, `-`, and `*`. Overlap ignores stopwords and strips a trailing `s`, `ing`, or `ed`, so `project` matches `projects`. It quotes the one or two passages with the highest overlap and cites them as `[n]`. When that best passage is only a short heading, with no verb and no bullet, it also quotes the next one or two lines under the heading. Each quote is capped at about 300 characters around the matching keywords. It also emits a bogus `[99]` marker that the API drops. The embedder hashes those same stemmed words. `local-fake` keeps a chunk only when cosine similarity is at least 0.06, so a question that shares no stemmed word is refused. Delete a file that was uploaded before this stemming change and upload it again. Stored vectors are not recomputed. The documents list shows `chunkCount`, the number of chunks stored for that file, on every profile.
 
 To run the processes on the host, start only Postgres in Docker and load `.env` so `JWT_SECRET` is set:
 
@@ -73,7 +73,7 @@ cd frontend && npm install && npm run dev
 | `BEDROCK_CHAT_MODEL` | Bedrock chat model or inference profile id. Used only by the `bedrock` profile |
 | `CHUNK_SIZE_TOKENS`, `CHUNK_OVERLAP_TOKENS` | Chunk window and overlap, counted as whitespace-separated words |
 | `RETRIEVAL_TOP_K` | How many chunks are retrieved. Default 5 |
-| `RETRIEVAL_MIN_SIMILARITY` | Minimum cosine similarity. Default 0. Below this, the API refuses without calling the chat model |
+| `RETRIEVAL_MIN_SIMILARITY` | Minimum cosine similarity. Default 0.06 on `local-fake` and 0 otherwise. Below this, the API refuses without calling the chat model |
 | `COOKIE_SECURE` | `auto` (Secure except on localhost), `true`, or `false` |
 | `LOGIN_PER_MINUTE`, `CHAT_PER_MINUTE` | Rate limits. Chat and the stream share the chat limit |
 | `CHAT_STREAM_TIMEOUT_MS` | How long a stream may stay open. Default 60000 |
