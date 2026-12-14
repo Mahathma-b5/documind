@@ -44,6 +44,32 @@ class TextChunkerTest {
 	}
 
 	@Test
+	void keepsLineBreaksAndTheSameWordWindows() {
+		TextChunker chunker = new TextChunker(4, 1);
+		String structured = "Education\nNJIT GPA 3.5\n\nSkills\nPython Java";
+		String flat = "Education NJIT GPA 3.5 Skills Python Java";
+
+		List<ChunkPiece> kept = chunker.split(List.of(new PageText(1, structured)));
+		List<ChunkPiece> collapsed = chunker.split(List.of(new PageText(1, flat)));
+
+		assertThat(kept).extracting(ChunkPiece::content).containsExactly("Education\nNJIT GPA 3.5", "3.5\n\nSkills\nPython Java");
+		assertThat(kept).hasSameSizeAs(collapsed);
+		for (int i = 0; i < kept.size(); i++) {
+			assertThat(kept.get(i).content().split("\\s+")).containsExactly(collapsed.get(i).content().split("\\s+"));
+			assertThat(kept.get(i).chunkIndex()).isEqualTo(collapsed.get(i).chunkIndex());
+		}
+	}
+
+	@Test
+	void collapsesRepeatedSpacesButKeepsAParagraphBreak() {
+		TextChunker chunker = new TextChunker(10, 0);
+
+		List<ChunkPiece> pieces = chunker.split(List.of(new PageText(1, "a   b\t\tc\n\n\nd")));
+
+		assertThat(pieces).containsExactly(new ChunkPiece(1, 0, "a b c\n\nd"));
+	}
+
+	@Test
 	void skipsBlankPagesAndKeepsTheNextPageNumber() {
 		TextChunker chunker = new TextChunker(10, 0);
 

@@ -41,7 +41,7 @@ docker compose up --build
 
 The UI is at http://localhost:3000 and the API is at http://localhost:8080. Sign up, upload a PDF, text, or Markdown file, and ask a question on the Chat page. Embeddings and answers are computed in-process. Nothing calls AWS.
 
-`local-fake` does not call a language model. Its chat stand-in quotes the one or two sentences in the retrieved chunks with the highest keyword overlap with the question, ignoring stopwords, and cites them as `[n]`. It also emits a bogus `[99]` marker that the API drops. Hash embeddings still choose which chunks are retrieved, so a quoted sentence can come from the wrong part of the file. The documents list shows `chunkCount`, the number of chunks stored for that file, on every profile.
+`local-fake` does not call a language model. Its chat stand-in splits retrieved chunks on sentence punctuation, newlines, and the bullet characters `•`, `-`, and `*`. It quotes the one or two passages with the highest keyword overlap with the question, ignoring stopwords, and cites them as `[n]`. Each quote is capped at about 300 characters around those keywords. It also emits a bogus `[99]` marker that the API drops. Hash embeddings still choose which chunks are retrieved, so a quoted passage can come from the wrong part of the file. The documents list shows `chunkCount`, the number of chunks stored for that file, on every profile.
 
 To run the processes on the host, start only Postgres in Docker and load `.env` so `JWT_SECRET` is set:
 

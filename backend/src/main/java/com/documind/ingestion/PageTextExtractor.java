@@ -20,18 +20,35 @@ public class PageTextExtractor {
 		if (FileTypes.PDF.equals(contentType)) {
 			return extractPdf(content);
 		}
-		return List.of(new PageText(1, new String(content, StandardCharsets.UTF_8)));
+		return List.of(new PageText(1, normalize(new String(content, StandardCharsets.UTF_8))));
+	}
+
+	/**
+	 * Keeps line and paragraph breaks. Runs of spaces or tabs become one space, and three or more
+	 * newlines become a single blank line.
+	 */
+	static String normalize(String text) {
+		if (text == null || text.isEmpty()) {
+			return "";
+		}
+		String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+		normalized = normalized.replaceAll("[^\\S\\n]+", " ");
+		normalized = normalized.replaceAll(" *\\n *", "\n");
+		normalized = normalized.replaceAll("\\n{3,}", "\n\n");
+		return normalized.trim();
 	}
 
 	private static List<PageText> extractPdf(byte[] content) {
 		try (PDDocument document = Loader.loadPDF(content)) {
 			int pageCount = document.getNumberOfPages();
 			PDFTextStripper stripper = new PDFTextStripper();
+			stripper.setLineSeparator("\n");
+			stripper.setWordSeparator(" ");
 			List<PageText> pages = new ArrayList<>();
 			for (int page = 1; page <= pageCount; page++) {
 				stripper.setStartPage(page);
 				stripper.setEndPage(page);
-				pages.add(new PageText(page, stripper.getText(document)));
+				pages.add(new PageText(page, normalize(stripper.getText(document))));
 			}
 			return pages;
 		}

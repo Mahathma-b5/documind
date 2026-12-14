@@ -35,6 +35,43 @@ class LocalFakeChatModelTest {
 	}
 
 	@Test
+	void quotesOnlyTheEducationLineFromBulletResumeText() {
+		String resume = """
+				SAI MAHATHMA REDDY BOKKA
+				Computer Science graduate student with 1.5 years of experience.
+				Education
+				• NJIT MS Computer Science GPA 3.5/4.0
+				Experience
+				- Software Engineer at AICTE
+				Skills
+				* Python, Java, and SQL
+				""";
+
+		String answer = answer("What is the GPA", List.of(chunk(1, resume)));
+
+		assertThat(answer).isEqualTo("[1] NJIT MS Computer Science GPA 3.5/4.0 [99]");
+	}
+
+	@Test
+	void quotesAWindowAroundTheMatchingKeywordsInAProseParagraph() {
+		String prefix = "FARSTART " + "alpha ".repeat(80);
+		String suffix = " omega".repeat(80) + " FAREND";
+		String paragraph = prefix + "The secret color is ultramarine." + suffix;
+
+		String answer = answer("What is the secret color?", List.of(chunk(1, paragraph)));
+
+		int quoteStart = answer.indexOf("] ") + 2;
+		int quoteEnd = answer.lastIndexOf(" [99]");
+		String quote = answer.substring(quoteStart, quoteEnd);
+		assertThat(answer).startsWith("[1] ");
+		assertThat(answer).endsWith(" [99]");
+		assertThat(quote).contains("secret color is ultramarine");
+		assertThat(quote).doesNotContain("FARSTART");
+		assertThat(quote).doesNotContain("FAREND");
+		assertThat(quote.length()).isLessThanOrEqualTo(LocalFakeChatModel.QUOTE_LIMIT);
+	}
+
+	@Test
 	void quotesAMatchingSentenceInFullInsteadOfAFixedPrefix() {
 		String sentence = "The secret color is ultramarine and the rest of this sentence is deliberately long enough "
 				+ "that a fixed prefix of one hundred eighty characters would cut it off before the final word zebra.";

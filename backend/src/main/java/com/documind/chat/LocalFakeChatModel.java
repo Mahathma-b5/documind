@@ -21,12 +21,15 @@ import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.publisher.Flux;
 
 /**
- * Deterministic stand-in for a Bedrock chat model. It quotes the one or two sentences in the
+ * Deterministic stand-in for a Bedrock chat model. It quotes the one or two passages in the
  * retrieved chunks with the most keyword overlap with the question, cites them as [n], and adds
- * an invalid [99] marker so citation filtering can be tested without AWS. This is not a language
- * model and does not rank text by meaning.
+ * an invalid [99] marker so citation filtering can be tested without AWS. Passages split on
+ * sentence punctuation, newlines, and bullet characters. A quote longer than {@link #QUOTE_LIMIT}
+ * characters is cut to a window around the matching keywords. This is not a language model.
  */
 public class LocalFakeChatModel implements ChatModel {
+
+	static final int QUOTE_LIMIT = 300;
 
 	private static final Pattern CHUNK_HEADER = Pattern.compile("Context chunk \\[(\\d+)][^\\n]*\\n");
 
@@ -76,12 +79,13 @@ public class LocalFakeChatModel implements ChatModel {
 		String text = prompt.getInstructions().stream().map(Message::getText).reduce("", (left, right) -> left + "\n" + right);
 		lastPrompt.set(text);
 		List<ScoredSentence> picked = pick(text);
+		Set<String> question = keywords(question(text));
 		StringBuilder builder = new StringBuilder();
 		for (ScoredSentence sentence : picked) {
 			if (!builder.isEmpty()) {
 				builder.append(' ');
 			}
-			builder.append('[').append(sentence.chunk()).append("] ").append(sentence.text());
+			builder.append('[').append(sentence.chunk()).append("] ").append(window(sentence.text(), question));
 		}
 		if (!builder.isEmpty()) {
 			builder.append(' ');
@@ -130,13 +134,118 @@ public class LocalFakeChatModel implements ChatModel {
 
 	private static List<String> sentences(String body) {
 		List<String> sentences = new ArrayList<>();
-		for (String part : body.split("(?<=[.!?])\\s+|\\R+")) {
-			String sentence = part.trim();
-			if (!sentence.isEmpty()) {
-				sentences.add(sentence);
+		StringBuilder current = new StringBuilder();
+		for (int i = 0; i < body.length(); i++) {
+			char character = body.charAt(i);
+			if (character == '\n' || character == '\r' || character == '•') {
+				push(sentences, current);
+				continue;
+			}
+			if ((character == '-' || character == '*') && isBullet(body, i)) {
+				push(sentences, current);
+				continue;
+			}
+			current.append(character);
+			if ((character == '.' || character == '!' || character == '?') && boundaryAfter(body, i)) {
+				push(sentences, current);
 			}
 		}
+		push(sentences, current);
 		return sentences;
+	}
+
+	private static boolean isBullet(String body, int index) {
+		boolean before = index == 0 || Character.isWhitespace(body.charAt(index - 1));
+		boolean after = index + 1 >= body.length() || Character.isWhitespace(body.charAt(index + 1));
+		return before && after;
+	}
+
+	private static boolean boundaryAfter(String body, int index) {
+		return index + 1 >= body.length() || Character.isWhitespace(body.charAt(index + 1));
+	}
+
+	private static void push(List<String> sentences, StringBuilder current) {
+		String sentence = current.toString().trim();
+		current.setLength(0);
+		if (!sentence.isEmpty()) {
+			sentences.add(sentence);
+		}
+	}
+
+	private static String window(String sentence, Set<String> question) {
+		String text = sentence.trim();
+		if (text.length() <= QUOTE_LIMIT) {
+			return text;
+		}
+		int[] span = keywordSpan(text, question);
+		int start = span[0];
+		int end = Math.max(span[1], start + 1);
+		int remaining = QUOTE_LIMIT - (end - start);
+		if (remaining < 0) {
+			end = start + QUOTE_LIMIT;
+			remaining = 0;
+		}
+		int left = Math.min(start, remaining / 2);
+		int right = remaining - left;
+		start = Math.max(0, start - left);
+		end = Math.min(text.length(), end + right);
+		if (end - start < QUOTE_LIMIT) {
+			start = Math.max(0, end - QUOTE_LIMIT);
+		}
+		if (end - start > QUOTE_LIMIT) {
+			end = start + QUOTE_LIMIT;
+		}
+		if (start > 0) {
+			int space = text.indexOf(' ', start);
+			if (space > start && space < span[0]) {
+				start = space + 1;
+			}
+		}
+		if (end < text.length()) {
+			int space = text.lastIndexOf(' ', end - 1);
+			if (space > span[0] && space > start) {
+				end = space;
+			}
+		}
+		if (end <= start) {
+			end = Math.min(text.length(), start + QUOTE_LIMIT);
+		}
+		return text.substring(start, end).trim();
+	}
+
+	private static int[] keywordSpan(String text, Set<String> question) {
+		String lower = text.toLowerCase(Locale.ROOT);
+		int start = -1;
+		int end = -1;
+		for (String word : question) {
+			int from = 0;
+			while (from < lower.length()) {
+				int at = lower.indexOf(word, from);
+				if (at < 0) {
+					break;
+				}
+				int stop = at + word.length();
+				if (tokenBoundary(lower, at, stop)) {
+					if (start < 0 || at < start) {
+						start = at;
+					}
+					if (stop > end) {
+						end = stop;
+					}
+				}
+				from = at + 1;
+			}
+		}
+		if (start < 0) {
+			return new int[] { 0, Math.min(QUOTE_LIMIT, text.length()) };
+		}
+		return new int[] { start, end };
+	}
+
+	private static boolean tokenBoundary(String lower, int start, int end) {
+		boolean before = start == 0 || !Character.isLetterOrDigit(lower.charAt(start - 1));
+		boolean after = end >= lower.length() || !Character.isLetterOrDigit(lower.charAt(end));
+		return before && after;
 	}
 
 	private static int overlap(Set<String> question, String sentence) {
