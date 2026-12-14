@@ -3,6 +3,7 @@ package com.documind.document;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.documind.ingestion.ChunkRepository;
 import com.documind.ingestion.IngestionProperties;
 import com.documind.ingestion.IngestionService;
 
@@ -21,6 +23,8 @@ import com.documind.ingestion.IngestionService;
 public class DocumentService {
 
 	private final StoredDocumentRepository documents;
+
+	private final ChunkRepository chunks;
 
 	private final IngestionService ingestion;
 
@@ -30,9 +34,10 @@ public class DocumentService {
 
 	private final TransactionTemplate tx;
 
-	public DocumentService(StoredDocumentRepository documents, IngestionService ingestion, IngestionProperties properties,
-			Clock clock, PlatformTransactionManager transactions) {
+	public DocumentService(StoredDocumentRepository documents, ChunkRepository chunks, IngestionService ingestion,
+			IngestionProperties properties, Clock clock, PlatformTransactionManager transactions) {
 		this.documents = documents;
+		this.chunks = chunks;
 		this.ingestion = ingestion;
 		this.properties = properties;
 		this.clock = clock;
@@ -63,15 +68,20 @@ public class DocumentService {
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
 					"Too many documents are being processed. Try again shortly.");
 		}
-		return DocumentResponse.from(saved);
+		return DocumentResponse.from(saved, chunks.countByDocumentId(saved.getId()));
 	}
 
 	public List<DocumentResponse> list(UUID userId) {
-		return documents.findByUserIdOrderByCreatedAtDesc(userId).stream().map(DocumentResponse::from).toList();
+		List<StoredDocument> stored = documents.findByUserIdOrderByCreatedAtDesc(userId);
+		Map<UUID, Integer> counts = chunks.countByDocumentIds(stored.stream().map(StoredDocument::getId).toList());
+		return stored.stream()
+				.map(document -> DocumentResponse.from(document, counts.getOrDefault(document.getId(), 0)))
+				.toList();
 	}
 
 	public DocumentResponse get(UUID userId, UUID documentId) {
-		return documents.findByIdAndUserId(documentId, userId).map(DocumentResponse::from)
+		return documents.findByIdAndUserId(documentId, userId)
+				.map(document -> DocumentResponse.from(document, chunks.countByDocumentId(document.getId())))
 				.orElseThrow(DocumentNotFoundException::new);
 	}
 

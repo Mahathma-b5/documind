@@ -2,7 +2,11 @@ package com.documind.ingestion;
 
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -44,6 +48,25 @@ public class ChunkRepository {
 				return pieces.size();
 			}
 		});
+	}
+
+	public int countByDocumentId(UUID documentId) {
+		Long count = jdbc.queryForObject("SELECT count(*) FROM chunks WHERE document_id = ?", Long.class, documentId);
+		return count == null ? 0 : Math.toIntExact(count);
+	}
+
+	public Map<UUID, Integer> countByDocumentIds(Collection<UUID> documentIds) {
+		if (documentIds == null || documentIds.isEmpty()) {
+			return Map.of();
+		}
+		List<UUID> ids = List.copyOf(documentIds);
+		String placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+		Map<UUID, Integer> counts = new HashMap<>();
+		jdbc.query("SELECT document_id, count(*) AS chunk_count FROM chunks WHERE document_id IN (" + placeholders
+				+ ") GROUP BY document_id", rs -> {
+					counts.put(rs.getObject("document_id", UUID.class), Math.toIntExact(rs.getLong("chunk_count")));
+				}, ids.toArray());
+		return counts;
 	}
 
 	public List<StoredChunk> findByDocumentId(UUID documentId) {

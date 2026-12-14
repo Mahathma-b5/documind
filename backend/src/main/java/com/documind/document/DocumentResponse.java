@@ -11,11 +11,12 @@ public record DocumentResponse(
 		DocumentStatus status,
 		String errorMessage,
 		Integer pageCount,
+		int chunkCount,
 		Instant createdAt) {
 
-	static DocumentResponse from(StoredDocument document) {
+	static DocumentResponse from(StoredDocument document, int chunkCount) {
 		return new DocumentResponse(document.getId(), document.getFilename(), document.getContentType(),
 				document.getSizeBytes(), document.getStatus(), document.getErrorMessage(), document.getPageCount(),
-				document.getCreatedAt());
+				chunkCount, document.getCreatedAt());
 	}
 }

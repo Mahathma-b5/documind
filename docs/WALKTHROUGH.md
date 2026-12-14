@@ -14,7 +14,7 @@ The prompt tells the model to answer only from numbered chunks, to cite them as 
 
 Follow-up questions include the last three turns in the prompt so the model can see what was just said. Retrieval still embeds only the current question. A follow-up like "what about the second one?" can retrieve the wrong chunks, because the database never sees the earlier turn. That is a known limitation.
 
-`local-fake` registers a chat model that quotes the top chunk and emits [1] plus an invalid [99]. `spring.ai.model.chat=none` stops Spring AI from building a Bedrock client. The `bedrock` profile is the only place that sets `bedrock-converse`. Startup fails if both profiles are on, if `JWT_SECRET` is shorter than 32 bytes (checked when the JWT signer is created), or if the configured embedding dimension is not 1024.
+`local-fake` registers a chat model that quotes the one or two retrieved sentences with the highest keyword overlap and emits their `[n]` markers plus an invalid [99]. `spring.ai.model.chat=none` stops Spring AI from building a Bedrock client. The `bedrock` profile is the only place that sets `bedrock-converse`. Startup fails if both profiles are on, if `JWT_SECRET` is shorter than 32 bytes (checked when the JWT signer is created), or if the configured embedding dimension is not 1024.
 
 ## Phase 5: Chat page
 

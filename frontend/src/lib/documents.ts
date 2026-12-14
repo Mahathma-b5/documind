@@ -6,6 +6,7 @@ export type DocumentSummary = {
   status: "PROCESSING" | "READY" | "FAILED";
   errorMessage: string | null;
   pageCount: number | null;
+  chunkCount: number;
   createdAt: string;
 };
 

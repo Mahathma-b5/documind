@@ -59,7 +59,13 @@ class DocumentIngestionTest extends PostgresTestSupport {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("READY"))
 				.andExpect(jsonPath("$.pageCount").value(1))
+				.andExpect(jsonPath("$.chunkCount").value(1))
 				.andExpect(jsonPath("$.contentType").value("text/plain"));
+
+		mockMvc.perform(get("/api/documents").cookie(owner))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].id").value(id))
+				.andExpect(jsonPath("$[0].chunkCount").value(1));
 
 		assertThat(chunks.findByDocumentId(UUID.fromString(id))).singleElement()
 				.satisfies(chunk -> {
@@ -146,6 +152,7 @@ class DocumentIngestionTest extends PostgresTestSupport {
 		mockMvc.perform(get("/api/documents/" + id).cookie(owner))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("FAILED"))
+				.andExpect(jsonPath("$.chunkCount").value(0))
 				.andExpect(jsonPath("$.errorMessage")
 						.value("This PDF has no extractable text. Scanned documents are not supported."));
 		assertThat(chunks.findByDocumentId(UUID.fromString(id))).isEmpty();

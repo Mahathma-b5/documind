@@ -43,6 +43,7 @@ export function DocumentList({
               <p className="text-xs text-muted-foreground">
                 <span data-status={document.status}>{statusLabel[document.status]}</span>
                 {document.pageCount != null ? ` · ${document.pageCount} pages` : null}
+                {` · ${document.chunkCount} ${document.chunkCount === 1 ? "chunk" : "chunks"}`}
               </p>
               {document.status === "FAILED" && document.errorMessage ? (
                 <p className="text-xs text-destructive">{document.errorMessage}</p>

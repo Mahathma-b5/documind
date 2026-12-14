@@ -17,6 +17,7 @@ function document(overrides: Partial<DocumentSummary> & Pick<DocumentSummary, "i
     sizeBytes: 12,
     errorMessage: null,
     pageCount: null,
+    chunkCount: 0,
     createdAt: "2026-12-13T00:00:00Z",
     ...overrides,
   };
@@ -28,7 +29,7 @@ describe("DocumentList", () => {
       <DocumentList
         documents={[
           document({ id: "1", filename: "notes.txt", status: "PROCESSING" }),
-          document({ id: "2", filename: "paper.pdf", status: "READY", pageCount: 3 }),
+          document({ id: "2", filename: "paper.pdf", status: "READY", pageCount: 3, chunkCount: 2 }),
           document({
             id: "3",
             filename: "scan.pdf",
@@ -46,6 +47,8 @@ describe("DocumentList", () => {
     expect(screen.getByText("Processing")).toBeInTheDocument();
     expect(screen.getByText("paper.pdf")).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.getByText(/2 chunks/)).toBeInTheDocument();
+    expect(screen.getAllByText(/0 chunks/)).toHaveLength(2);
     expect(screen.getByText("scan.pdf")).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(
